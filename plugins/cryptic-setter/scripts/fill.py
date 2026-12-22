@@ -38,6 +38,8 @@ from wordlist import COMMON, EXTENDED, WordList
 # each time, so a search that needs the depth still gets it.
 RESTART_NODES = 200
 
+OUT_OF_BUDGET = "budget exhausted before a fill was found"
+
 
 class Result:
     def __init__(self, ok, entries=None, reason=None, stats=None):
@@ -59,12 +61,15 @@ def fill(pz, words, fixed=None, max_band=EXTENDED, seed=None,
     letters = {}
     placed = {}
     for key, word in (fixed or {}).items():
+        word = word.upper()
         if key not in slots:
             return Result(False, reason=f"no slot {key[0]}{key[1][0].upper()} to seed")
         if len(word) != slots[key].length:
             return Result(False, reason=(
                 f"seed {word} is {len(word)} letters but "
                 f"{key[0]}{key[1][0].upper()} holds {slots[key].length}"))
+        if word in placed.values():
+            return Result(False, reason=f"{word} is already in the grid")
         for (r, c), letter in zip(cells[key], word):
             if letters.get((r, c), letter) != letter:
                 return Result(False, reason=f"seeds disagree at ({r},{c})")
@@ -119,14 +124,14 @@ def fill(pz, words, fixed=None, max_band=EXTENDED, seed=None,
         return True
 
     def search(domains, chosen, limit):
+        if not domains:
+            placed.update(chosen)
+            return True
         counters["nodes"] += 1
         if counters["nodes"] > node_budget or time.time() > deadline:
             return "budget"
         if counters["nodes"] > limit:
             return "restart"
-        if not domains:
-            placed.update(chosen)
-            return True
 
         # Most constrained first, weighted by past trouble.
         best = min(domains, key=lambda key:
@@ -172,11 +177,11 @@ def fill(pz, words, fixed=None, max_band=EXTENDED, seed=None,
             outcome = search(start, {}, counters["nodes"] + limit)
             limit *= 2
     if outcome == "budget":
-        return Result(False, reason="budget exhausted before a fill was found",
-                      stats=dict(counters))
+        return Result(False, reason=OUT_OF_BUDGET, stats=dict(counters))
     if outcome is not True:
-        return Result(False, reason="no fill exists for this grid and word list",
-                      stats=dict(counters))
+        around = " around the words already placed" if fixed else ""
+        return Result(False, reason="no fill exists for this grid and word list"
+                      + around, stats=dict(counters))
 
     bands = [words.band(w) for w in placed.values()]
     return Result(True, entries=dict(placed), stats={
@@ -202,9 +207,14 @@ def solve(pz, words, fixed=None, seed=None, **budget):
 def document(pz, entries):
     """The filled grid as a puzzle document — grid and answers, no clues yet."""
     doc = json.loads(json.dumps(pz.doc))
+    before = {(e["number"], e["direction"]): e for e in doc.get("entries", [])}
     out = []
     for (number, direction), word in sorted(entries.items(),
                                             key=lambda kv: (kv[0][1], kv[0][0])):
+        kept = before.get((number, direction))
+        if kept and puzzle_mod.grid_fill(kept).upper() == word:
+            out.append(kept)  # its clue still stands
+            continue
         slot = pz.slots[(number, direction)]
         out.append({
             "number": number, "direction": direction,
@@ -225,7 +235,8 @@ def main():
     parser.add_argument("--drop", action="append", default=[], metavar="SLOT",
                         help="clear this entry before filling, e.g. 5A or 3D")
     parser.add_argument("--random-seed", type=int, default=None)
-    parser.add_argument("--time-budget", type=float, default=30.0)
+    parser.add_argument("--time-budget", type=float, default=30.0,
+                        help="seconds to search each word band (default 30)")
     args = parser.parse_args()
 
     pz = puzzle_mod.load(args.grid)
@@ -242,7 +253,7 @@ def main():
         label = f"{entry['number']}{entry['direction'][0].upper()}"
         if label in dropped:
             continue
-        fixed[(entry["number"], entry["direction"])] = entry["answer"]
+        fixed[(entry["number"], entry["direction"])] = puzzle_mod.grid_fill(entry)
 
     words = WordList()
     if args.seed:
@@ -289,9 +300,9 @@ def seed_words(pz, words, seeds, fixed):
             trial = dict(placed)
             trial[key] = word
             probe = fill(pz, words, fixed=trial, max_band=EXTENDED,
-                         node_budget=1, time_budget=0.01)
-            # node_budget 1 only checks the seeds are mutually consistent.
-            if probe.reason and "disagree" in probe.reason:
+                         node_budget=0)
+            # No nodes: this only asks whether the word is ruled out here.
+            if not probe.ok and probe.reason != OUT_OF_BUDGET:
                 continue
             placed = trial
             break

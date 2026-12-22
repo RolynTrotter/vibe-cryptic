@@ -4,8 +4,8 @@ PUZZLE ?= $(PLUGIN)/fixtures/first-light-good.json
 OUT    ?= dist/puzzle.html
 OUT_FILL ?= dist/filled.json
 OUT_GRID ?= dist/grid.json
-SIZE   ?= 12
 STYLE  ?= barred
+SIZE   ?= $(if $(filter blocked,$(STYLE)),11,12)
 
 .PHONY: check validate build body bundle grid fill wordlist release-check clean
 

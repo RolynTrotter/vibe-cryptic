@@ -18,8 +18,8 @@ Harper's-style barred grids at full size.
 
 **Changed**
 
-- The default grid is now 12x12 barred. Pass `--style blocked --size 11` for the
-  previous default.
+- The default grid is now 12x12 barred. Pass `--style blocked` for the
+  previous default, 11x11 with black squares.
 - A barred entry may now start or end on an unchecked letter. In exchange the
   number of unchecked letters is limited by length: 1 in 3–5 letters, 2 in 6–7,
   3 in 8–9, 4 in 10–12. Blocked grids keep their existing rules.
@@ -30,6 +30,10 @@ Harper's-style barred grids at full size.
 
 - The connectivity check ignored bars, so a barred grid made of separate little
   puzzles passed. It now fails.
+- `fill.py --seed` no longer settles a word in a slot it makes unfillable, or
+  places the same word twice.
+- Refilling around existing entries keeps their clues, and reads `grid_fill`
+  where the answer differs from what goes in the squares.
 - Squares stay square on a tall phone. They used to stretch to fill the height.
 
 ## [0.4.0] — 2026-09-04

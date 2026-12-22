@@ -220,9 +220,9 @@
        flex column, or the play area has no height to resolve against. */
     .board { display: flex; flex-direction: column; gap: 0; flex: 1 1 auto; min-height: 0; }
     .play { display: flex; flex-direction: column; min-height: 0; }
-    /* Height comes from JS, measured against the visual viewport. */
-    /* As wide as the screen or as tall as the space left, whichever is less.
-       Sizing by width alone keeps the squares square. */
+    /* As wide as the screen or as tall as the space left (--play-h, measured
+       by the script), whichever is less. Setting only the width keeps the
+       squares square. */
     .grid { width: min(100%, var(--play-h, 60vh) * var(--grid-ar, 1)); }
     .keys { display: none; }
     /* Clear the docked bar so the last clue in the list is reachable. */

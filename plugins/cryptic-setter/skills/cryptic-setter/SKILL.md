@@ -62,12 +62,12 @@ python3 $ROOT/scripts/fill.py grid.json --seed ROMANCE --seed GARLAND -o filled.
 
 Any entries already in the document are kept and the rest are filled around
 them; `--seed WORD` places a word in the first slot that can still take it,
-which is how a theme gets into the grid. A 12x12 barred grid
-usually fills within half a minute, a blocked 15x15 much faster.
-Filling by hand is slow and produces grids whose crossings almost agree.
+which is how a theme gets into the grid. A 12x12 barred grid usually fills in
+under half a minute, and takes up to a minute when it does not go easily. A
+blocked 15x15 is much faster. Filling by hand is slow and produces grids whose crossings almost agree.
 
-The word list is banded, and the search tries the whole **common** band before
-allowing anything from **extended**. The report says which it needed:
+The word list is banded. The search spends up to 30 seconds on **common** words
+alone, then up to 30 more with **extended** ones allowed. The report says which it needed:
 
 ```
 filled 24 entries (common only): 24 common, 0 extended, 25 nodes
@@ -79,8 +79,9 @@ grid keeps needing them, the pattern is too constrained — redraw it with a new
 `--random-seed`, or go a size larger, rather than fighting the clues later.
 
 If the search reports no fill, or runs out of budget, redraw the grid with
-another `--random-seed` or drop a seed word. That beats waiting longer. To rework one corner instead, drop those
-entries and refill around what remains:
+another `--random-seed` or drop a seed word. That beats waiting longer. To
+rework one corner instead, drop those entries and refill around what remains.
+The entries you keep also keep their clues:
 
 ```bash
 python3 $ROOT/scripts/fill.py filled.json --drop 5A --drop 3D -o reworked.json

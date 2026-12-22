@@ -11,9 +11,9 @@ eye. Drawing a pattern by hand and running the validator until it stops
 complaining is the slowest way to reach a grid nobody will ever comment on.
 
 So the geometry is generated: a blocked grid from a lattice that satisfies the
-conventions by construction, a barred one by search. Either is then handed to the same `check_grid` the validator runs. What
-comes out is a puzzle document with a grid and no entries, which is what
-fill.py wants.
+conventions by construction, a barred one by search. Either is then handed to the same
+`check_grid` the validator runs. What comes out is a puzzle document with a grid
+and no entries, which is what fill.py wants.
 """
 
 import argparse
@@ -323,8 +323,9 @@ def summarise(pz):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--size", default="12", metavar="N|ROWSxCOLS",
-                        help="12 for 12x12, or 5x7 for five rows of seven")
+    parser.add_argument("--size", metavar="N|ROWSxCOLS",
+                        help="12 for 12x12, or 5x7 for five rows of seven "
+                             "(default 12 barred, 11 blocked)")
     parser.add_argument("--style", choices=["blocked", "barred"],
                         default="barred")
     parser.add_argument("--title", default="Untitled")
@@ -337,7 +338,8 @@ def main():
     parser.add_argument("-o", "--out")
     args = parser.parse_args()
 
-    height, width = parse_size(args.size)
+    height, width = parse_size(
+        args.size or ("12" if args.style == "barred" else "11"))
     if args.style == "blocked" and (height % 2 == 0 or width % 2 == 0):
         raise SystemExit(
             "a blocked cryptic grid needs odd dimensions, so that the block "

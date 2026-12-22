@@ -258,8 +258,9 @@ def check_rotational_symmetry(puzzle):
 def max_unchecked(length):
     """The most unchecked letters a barred entry may have.
 
-    From Ximenes on the Art of the Crossword, chapter 11: 1 in 4-5, 2 in 6-7, 3 in 8-9, 4 in 10-12. A third of anything longer.
-    He would rather a 3-letter entry had none; Azed allows it one.
+    From Ximenes on the Art of the Crossword, chapter 11: 1 in 4-5,
+    2 in 6-7, 3 in 8-9, 4 in 10-12, and here a third of anything longer. He would
+    rather a 3-letter entry had none; Azed allows it one, and so does this.
     """
     return min(max(1, (length - 2) // 2), max(4, length // 3))
 
