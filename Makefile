@@ -4,8 +4,8 @@ PUZZLE ?= $(PLUGIN)/fixtures/first-light-good.json
 OUT    ?= dist/puzzle.html
 OUT_FILL ?= dist/filled.json
 OUT_GRID ?= dist/grid.json
-SIZE   ?= 11
-STYLE  ?= blocked
+SIZE   ?= 12
+STYLE  ?= barred
 
 .PHONY: check validate build body bundle grid fill wordlist release-check clean
 
@@ -19,7 +19,7 @@ validate:
 	                                      $(PLUGIN)/fixtures/behind-bars-good.json
 	python3 $(PLUGIN)/scripts/validate.py --expect-fail $(PLUGIN)/fixtures/first-light-bad.json
 
-## Draw a grid: make grid SIZE=11 STYLE=blocked
+## Draw a grid: make grid SIZE=12 STYLE=barred
 grid:
 	python3 $(PLUGIN)/scripts/grid.py --size $(SIZE) --style $(STYLE) -o $(OUT_GRID)
 

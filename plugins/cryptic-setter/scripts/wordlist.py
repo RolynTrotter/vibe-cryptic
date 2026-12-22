@@ -33,6 +33,8 @@ class WordList:
         self._bands = {}     # length -> [band, ...] parallel to _words
         self._index = {}     # length -> {(pos, letter): {index, ...}}
         self._band_of = {}   # word -> band
+        self._masks = {}     # (length, max band) -> letter masks per position
+        self._place = {}     # length -> {word: its bit}
         self._load()
 
     def _load(self):
@@ -103,6 +105,44 @@ class WordList:
             out.append(word)
             if limit and len(out) >= limit:
                 break
+        return out
+
+    # ------------------------------------------------------------ bit masks
+    # The fill narrows whole sets of words at a time, so it wants a set as one
+    # integer: bit N is the Nth word of that length. Common words come first in
+    # each bucket, so a band is just a prefix.
+    def full_mask(self, length, max_band=EXTENDED):
+        count = sum(1 for b in self._bands.get(length, ()) if b <= max_band)
+        return (1 << count) - 1
+
+    def letter_masks(self, length, max_band=EXTENDED):
+        """For each position, {letter: mask of the words with it there}."""
+        if (length, max_band) not in self._masks:
+            count = self.full_mask(length, max_band).bit_length()
+            columns = []
+            for position in range(length):
+                flags = {}
+                for n, word in enumerate(self._words.get(length, ())[:count]):
+                    flags.setdefault(word[position],
+                                     bytearray(count // 8 + 1))[n >> 3] |= 1 << (n & 7)
+                columns.append({letter: int.from_bytes(bits, "little")
+                                for letter, bits in flags.items()})
+            self._masks[(length, max_band)] = columns
+        return self._masks[(length, max_band)]
+
+    def bit(self, word):
+        length = len(word)
+        if length not in self._place:
+            self._place[length] = {w: n for n, w in
+                                   enumerate(self._words.get(length, ()))}
+        return 1 << self._place[length][word]
+
+    def from_mask(self, length, mask):
+        words, out = self._words[length], []
+        while mask:
+            low = mask & -mask
+            out.append(words[low.bit_length() - 1])
+            mask ^= low
         return out
 
     def has_match(self, pattern, max_band=EXTENDED, exclude=()):

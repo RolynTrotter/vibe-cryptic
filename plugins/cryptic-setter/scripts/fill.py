@@ -15,9 +15,10 @@ Three things do most of the work:
                           the search fails fast rather than deep.
   band order              common words are tried before obscure ones, so a
                           grid only reaches for ECU or IMMIX where it must.
-  forward checking        after placing a word, every unfilled slot must still
-                          have at least one candidate. Most dead ends are
-                          visible one move ahead and cost nothing to avoid.
+  letter checking         after placing a word, every word that needs a letter
+                          its crossing can no longer supply is dropped, and so
+                          on outwards until nothing changes. A dead end shows
+                          at once instead of several words later.
 """
 
 import argparse
@@ -32,10 +33,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import puzzle as puzzle_mod
 from wordlist import COMMON, EXTENDED, WordList
 
-# Enough candidates per slot to have real choice, few enough that a wrong turn
-# is abandoned rather than exhaustively explored.
-BRANCH = 60
-FETCH = 400
+# Nodes searched before starting over with a new shuffle. A bad early word can
+# trap the search in a corner it would take hours to exhaust; the limit doubles
+# each time, so a search that needs the depth still gets it.
+RESTART_NODES = 200
 
 
 class Result:
@@ -70,69 +71,106 @@ def fill(pz, words, fixed=None, max_band=EXTENDED, seed=None,
             letters[(r, c)] = letter
         placed[key] = word
 
-    used = set(placed.values())
     counters = {"nodes": 0}
     deadline = time.time() + time_budget
 
-    def pattern(key):
-        return "".join(letters.get(cell, ".") for cell in cells[key])
+    # Each open slot's candidates are one integer, a bit per word, so narrowing
+    # a slot is an AND. `crossings` links a slot's squares to the slots they
+    # share, which is how a letter ruled out in one is ruled out in the other.
+    open_slots = [key for key in slots if key not in placed]
+    masks = {key: words.letter_masks(slots[key].length, max_band)
+             for key in open_slots}
+    owners = {}
+    for key in open_slots:
+        for position, cell in enumerate(cells[key]):
+            owners.setdefault(cell, []).append((key, position))
+    crossings = {key: [] for key in open_slots}
+    for shared in owners.values():
+        if len(shared) == 2:
+            (a, i), (b, j) = shared
+            crossings[a].append((i, b, j))
+            crossings[b].append((j, a, i))
 
-    def options(key):
-        return words.candidates(pattern(key), max_band=max_band,
-                                exclude=used, limit=FETCH)
+    # How often each slot has run out of words. Those get filled early after a
+    # restart, while there is still room to move.
+    trouble = dict.fromkeys(open_slots, 1)
 
-    def search():
+    def narrow(domains, changed):
+        """Drop every word that needs a letter its crossing cannot supply."""
+        queue = list(changed)
+        while queue:
+            key = queue.pop()
+            domain = domains[key]
+            for position, other, there in crossings[key]:
+                if other not in domains:
+                    continue
+                allowed = 0
+                for letter, mask in masks[key][position].items():
+                    if domain & mask:
+                        allowed |= masks[other][there].get(letter, 0)
+                smaller = domains[other] & allowed
+                if smaller != domains[other]:
+                    if not smaller:
+                        trouble[other] += 1
+                        return False
+                    domains[other] = smaller
+                    if other not in queue:
+                        queue.append(other)
+        return True
+
+    def search(domains, chosen, limit):
         counters["nodes"] += 1
         if counters["nodes"] > node_budget or time.time() > deadline:
             return "budget"
-        remaining = [k for k in slots if k not in placed]
-        if not remaining:
+        if counters["nodes"] > limit:
+            return "restart"
+        if not domains:
+            placed.update(chosen)
             return True
 
-        # Most constrained first, and bail the moment a slot has nothing.
-        best, best_options = None, None
-        for key in remaining:
-            found = options(key)
-            if not found:
-                return False
-            if best_options is None or len(found) < len(best_options):
-                best, best_options = key, found
-                if len(found) == 1:
-                    break
-
-        # Shuffle inside each band so reruns differ without losing band order.
-        by_band = {}
-        for word in best_options:
-            by_band.setdefault(words.band(word), []).append(word)
-        ordered = []
-        for band in sorted(by_band):
-            group = by_band[band]
-            rng.shuffle(group)
-            ordered.extend(group)
-
-        others = [k for k in remaining if k != best]
-        for word in ordered[:BRANCH]:
-            written = []
-            for (r, c), letter in zip(cells[best], word):
-                if (r, c) not in letters:
-                    letters[(r, c)] = letter
-                    written.append((r, c))
-            placed[best] = word
-            used.add(word)
-
-            if all(words.candidates(pattern(k), max_band, used, limit=1)
-                   for k in others):
-                outcome = search()
-                if outcome is True or outcome == "budget":
+        # Most constrained first, weighted by past trouble.
+        best = min(domains, key=lambda key:
+                   bin(domains[key]).count("1") / trouble[key])
+        length = slots[best].length
+        candidates = words.from_mask(length, domains[best])
+        rng.shuffle(candidates)
+        candidates.sort(key=words.band)  # stable, so shuffled within a band
+        for word in candidates:
+            after = dict(domains)
+            del after[best]
+            bit = words.bit(word)
+            for key in after:
+                if slots[key].length == length:
+                    after[key] &= ~bit  # no word twice
+            changed = []
+            for position, other, there in crossings[best]:
+                if other in after:
+                    after[other] &= masks[other][there].get(word[position], 0)
+                    changed.append(other)
+            if all(after.values()) and narrow(after, changed):
+                outcome = search(after, {**chosen, best: word}, limit)
+                if outcome:
                     return outcome
-
-            del placed[best]
-            used.discard(word)
-            for cell in written:
-                del letters[cell]
         return False
 
-    outcome = search()
+    start = {}
+    for key in open_slots:
+        domain = words.full_mask(slots[key].length, max_band)
+        for position, cell in enumerate(cells[key]):
+            if cell in letters:
+                domain &= masks[key][position].get(letters[cell], 0)
+        for word in placed.values():
+            if len(word) == slots[key].length and words.contains(word):
+                domain &= ~words.bit(word)
+        start[key] = domain
+
+    outcome = False
+    if all(start.values()) and narrow(start, open_slots):
+        limit = RESTART_NODES
+        outcome = "restart"
+        while outcome == "restart":
+            outcome = search(start, {}, counters["nodes"] + limit)
+            limit *= 2
     if outcome == "budget":
         return Result(False, reason="budget exhausted before a fill was found",
                       stats=dict(counters))
