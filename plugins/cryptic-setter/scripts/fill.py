@@ -248,20 +248,24 @@ def main():
         return 1
 
     dropped = {d.strip().upper() for d in args.drop}
+    # A dropped entry goes entirely, or its old clue could come back with it.
+    pz.doc["entries"] = [
+        e for e in pz.doc.get("entries", [])
+        if f"{e['number']}{e['direction'][0].upper()}" not in dropped]
     fixed = {}
-    for entry in pz.doc.get("entries", []):
-        label = f"{entry['number']}{entry['direction'][0].upper()}"
-        if label in dropped:
-            continue
+    for entry in pz.doc["entries"]:
         fixed[(entry["number"], entry["direction"])] = puzzle_mod.grid_fill(entry)
 
     words = WordList()
     if args.seed:
-        placed = seed_words(pz, words, args.seed, fixed)
-        if placed is None:
-            print("could not place every seed word in a free slot", file=sys.stderr)
+        fixed, stuck = seed_words(pz, words, args.seed, fixed)
+        if stuck:
+            size = len(stuck)
+            count = sum(1 for slot in pz.slots.values() if slot.length == size)
+            print(f"no free slot can take {stuck}: entries of {size} "
+                  f"letters in this grid: {count}. Redraw it with another --random-seed, or "
+                  "drop a seed word.", file=sys.stderr)
             return 1
-        fixed = placed
 
     result = solve(pz, words, fixed=fixed, seed=args.random_seed,
                    time_budget=args.time_budget)
@@ -290,7 +294,10 @@ def main():
 
 
 def seed_words(pz, words, seeds, fixed):
-    """Place each seed word in a slot of the right length that is still free."""
+    """Place each seed word in the first free slot not ruled out for it.
+
+    Returns the placements and, if one would not go anywhere, that word.
+    """
     placed = dict(fixed)
     for raw in seeds:
         word = raw.strip().upper()
@@ -307,8 +314,8 @@ def seed_words(pz, words, seeds, fixed):
             placed = trial
             break
         else:
-            return None
-    return placed
+            return placed, word
+    return placed, None
 
 
 if __name__ == "__main__":

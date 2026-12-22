@@ -30,8 +30,9 @@ Harper's-style barred grids at full size.
 
 - The connectivity check ignored bars, so a barred grid made of separate little
   puzzles passed. It now fails.
-- `fill.py --seed` no longer settles a word in a slot it makes unfillable, or
-  places the same word twice.
+- `fill.py --seed` skips a slot where the word leaves a crossing with nothing
+  that fits, no longer places the same word twice, and says which word would not
+  go in.
 - Refilling around existing entries keeps their clues, and reads `grid_fill`
   where the answer differs from what goes in the squares.
 - Squares stay square on a tall phone. They used to stretch to fill the height.

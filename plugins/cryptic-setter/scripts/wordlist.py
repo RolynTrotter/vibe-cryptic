@@ -15,8 +15,8 @@ DATA = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data"
 )
 
-# Lower is better. The fill tries a whole band before reaching into the next,
-# so a grid only uses obscure words where it genuinely has no choice.
+# Lower is better. The fill tries common words alone first, and allows obscure
+# ones only when that fails or runs out of time.
 COMMON, EXTENDED = 0, 1
 BAND_FILES = [("common", "words-common.txt"), ("extended", "words-extended.txt")]
 BAND_NAMES = ["common", "extended"]

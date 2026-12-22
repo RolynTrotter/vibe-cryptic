@@ -46,7 +46,8 @@ same four rules every time.
 
 - A barred grid has no black squares: thick bars separate the entries, and about
   a third of the letters belong to one entry only. The default 12x12 is about 42
-  clues. `--size 9` is about 22, and `--size 5x7` about 12.
+  clues. `--size 9` is about 22, but often has to be redrawn
+  before it fills with common words. `--size 5x7` is about 12.
 - `--style blocked` gives the newspaper style with black squares: `--size 11` is
   about 24 clues, 13 about 28, 15 about 34. Blocked grids need odd dimensions.
 - `--random-seed N` if you want the same grid twice, or a different one. The
@@ -79,9 +80,10 @@ grid keeps needing them, the pattern is too constrained — redraw it with a new
 `--random-seed`, or go a size larger, rather than fighting the clues later.
 
 If the search reports no fill, or runs out of budget, redraw the grid with
-another `--random-seed` or drop a seed word. That beats waiting longer. To
-rework one corner instead, drop those entries and refill around what remains.
-The entries you keep also keep their clues:
+another `--random-seed` or drop a seed word. That beats waiting longer. Do the
+same if no slot can take a seed word: not every grid has its length. To rework one
+corner instead, drop those entries and refill around what remains. The entries
+you keep also keep their clues:
 
 ```bash
 python3 $ROOT/scripts/fill.py filled.json --drop 5A --drop 3D -o reworked.json
