@@ -25,6 +25,7 @@ import argparse
 import json
 import os
 import random
+import re
 import sys
 import time
 
@@ -257,8 +258,16 @@ def main():
         fixed[(entry["number"], entry["direction"])] = puzzle_mod.grid_fill(entry)
 
     words = WordList()
-    if args.seed:
-        fixed, stuck = seed_words(pz, words, args.seed, fixed)
+    seeds = [seed.strip().upper() for seed in args.seed]
+    for n, word in enumerate(seeds):
+        if not re.fullmatch("[A-Z]+", word):
+            print(f"seed {word!r} must be letters A-Z only", file=sys.stderr)
+            return 1
+        if word in seeds[:n] or word in fixed.values():
+            print(f"seed {word} is already in the grid; drop it", file=sys.stderr)
+            return 1
+    if seeds:
+        fixed, stuck = seed_words(pz, words, seeds, fixed)
         if stuck:
             size = len(stuck)
             count = sum(1 for slot in pz.slots.values() if slot.length == size)
@@ -275,7 +284,7 @@ def main():
         return 1
 
     stats = result.stats
-    band = "common only" if stats["max_band"] == COMMON else "common + extended"
+    band = "common + extended" if stats["extended"] else "common only"
     print(f"filled {stats['entries']} entries ({band}): "
           f"{stats['common']} common, {stats['extended']} extended, "
           f"{stats['nodes']:,} nodes")
@@ -299,8 +308,7 @@ def seed_words(pz, words, seeds, fixed):
     Returns the placements and, if one would not go anywhere, that word.
     """
     placed = dict(fixed)
-    for raw in seeds:
-        word = raw.strip().upper()
+    for word in seeds:
         for key, slot in sorted(pz.slots.items()):
             if key in placed or slot.length != len(word):
                 continue
