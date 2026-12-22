@@ -113,7 +113,8 @@ Either way, then ask for a crossword. To work on the repo directly:
 
 ```
 make check                                  # calibration tests
-make grid SIZE=11                           # draw a grid that obeys the conventions
+make grid                                   # draw a 12x12 barred grid
+make grid SIZE=11 STYLE=blocked             # or one with black squares
 make fill GRID=dist/grid.json               # fill it from the banded word list
 make build PUZZLE=path/to/puzzle.json       # standalone page
 make body  PUZZLE=path/to/puzzle.json       # body to publish as an Artifact

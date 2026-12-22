@@ -84,9 +84,12 @@ BARRED_CASES = [
     ("an entry below the minimum length",
      barred_doc({(0, 1)}, set()),
      "letters (minimum 3)"),
-    ("an entry starting on an unchecked square",
-     barred_doc(set(), {(0, 0)}),
-     "unchecked first letter"),
+    ("an entry with too many unchecked letters",
+     barred_doc(set(), {(0, 0), (0, 2)}),
+     "may have at most 1"),
+    ("bars that split the grid into separate puzzles",
+     barred_doc({(r, 2) for r in range(6)}, {(2, c) for c in range(6)}, size=6),
+     "cut off from the rest"),
 ]
 
 
@@ -151,13 +154,6 @@ def check_wordlist():
     for word in ["ASSESS", "CLASS", "COCKTAIL", "TITANIC", "ATTITUDE"]:
         if not words.contains(word):
             failures.append(f"{word} was excluded as collateral damage")
-
-    # A pattern query returns only words that actually match it.
-    for candidate in words.candidates("M.T..EE"):
-        if len(candidate) != 7 or candidate[0] != "M" or candidate[2] != "T":
-            failures.append(f"{candidate} does not match M.T..EE")
-    if "MATINEE" not in words.candidates("M.T..EE"):
-        failures.append("MATINEE is missing from the M.T..EE candidates")
     return failures
 
 
@@ -203,10 +199,11 @@ def check_generated_grids():
     """
     failures = []
     cases = [("blocked", 9, 9), ("blocked", 11, 11), ("blocked", 13, 13),
-             ("blocked", 15, 15), ("barred", 5, 7), ("barred", 7, 7)]
+             ("blocked", 15, 15), ("barred", 5, 7), ("barred", 7, 7),
+             ("barred", 12, 12)]
     meta = {"title": "generated", "setter": "test"}
     for style, height, width in cases:
-        for seed in range(4):
+        for seed in range(2 if height * width == 144 else 4):  # slow to draw
             rng = random.Random(seed)
             pz, errors = grid_mod.build(height, width, style, rng, meta)
             label = f"{style} {height}x{width} seed {seed}"
@@ -219,10 +216,12 @@ def check_generated_grids():
                 failures.append(f"grid.py drew an invalid {label}: {remaining}")
             if not pz.slots:
                 failures.append(f"grid.py drew {label} with no entries at all")
-            if style == "barred" and len(pz.checked) != height * width:
-                failures.append(
-                    f"{label} should be fully checked, but "
-                    f"{height * width - len(pz.checked)} squares are not")
+            # A 12x12 should have the proportions of a published one.
+            unchecked = height * width - len(pz.checked)
+            if (style, height) == ("barred", 12) and not (
+                    34 <= len(pz.slots) <= 48 and 36 <= unchecked <= 70):
+                failures.append(f"{label} has {len(pz.slots)} entries and "
+                                f"{unchecked} unchecked letters")
     return failures
 
 

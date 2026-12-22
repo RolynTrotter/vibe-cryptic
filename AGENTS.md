@@ -11,23 +11,25 @@ and the tickets refer to it.
 
 ## House conventions
 
-**Grids are generated, not drawn.** `scripts/grid.py` builds the geometry from
-a lattice that satisfies the conventions by construction, then puts it through
-the same `check_grid` the validator runs. Nobody — person or model — should be
+**Grids are generated, not drawn.** `scripts/grid.py` builds a blocked grid from
+a lattice that satisfies the conventions by construction, and a barred one by
+search, then puts either through the same `check_grid` the validator runs. Nobody — person or model — should be
 hand-placing blocks and iterating against the validator.
 
 **Tradition: Harper's-style.** Two grid styles are supported, set by
 `grid.style`. *Barred* grids — what Harper's publishes — have no black squares:
 entries are separated by bars drawn on cell edges. *Blocked* grids separate them
-with black squares. Barred is the Harper's default; blocked is a legitimate
+with black squares. Barred, 12x12, is the default; blocked is a legitimate
 style and the older fixture uses it.
 
-The same checking conventions govern both, because they are about unchecked
-letters rather than about blocks, and barred grids have unchecked letters too
-(a bar can cut a run down to a single square). The validator enforces: 180°
-rotational symmetry of whatever separates the entries, no entry under three
-letters, every square belonging to at least one entry, never two consecutive
-unchecked letters in an entry, and checked first and last letters.
+The validator enforces, for both: 180° rotational symmetry of whatever separates
+the entries, no entry under three letters, every square belonging to at least
+one entry, and never two consecutive unchecked letters in an entry. The styles
+differ in one rule. A blocked entry must have checked first and last letters. A
+barred entry may have an unchecked end, but the number of unchecked letters is
+limited by its length: 1 in 3–5 letters, 2 in 6–7, 3 in 8–9, 4 in 10–12. The
+limits are from *Ximenes on the Art of the Crossword*, chapter 11.
+
 Clues follow the Ximenean fairness rules set out in the skill at
 `plugins/cryptic-setter/skills/cryptic-setter/SKILL.md` — definition at one end,
 wordplay that yields the answer exactly, indicators that govern their fodder.

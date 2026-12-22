@@ -6,7 +6,7 @@
     "date": "2026-08-30",
     "difficulty": "gentle",
     "tradition": "us-cryptic",
-    "notes": "The barred-grid calibration fixture, in the style Harper's publishes: no black squares, entries separated by bars on cell edges. Two squares are unchecked, at (0,1) and (4,5), where a bar cuts the down run to a single letter \u2014 barred grids are more heavily checked than blocked ones but not free of unches, so the same checking conventions apply."
+    "notes": "The barred-grid calibration fixture, in the style Harper's publishes: no black squares, entries separated by bars on cell edges. Two squares are unchecked, at (0,1) and (4,5), where a bar cuts the down run to a single letter. A barred entry may start or end on an unchecked letter; what is limited is how many it has for its length."
   },
   "grid": {
     "style": "barred",

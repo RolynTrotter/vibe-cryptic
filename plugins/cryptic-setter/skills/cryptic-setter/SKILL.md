@@ -29,29 +29,30 @@ slowest possible way to learn it. Nothing under `scripts/` needs opening, ever.
 
 ## 1. Draw a grid
 
-Ask only what you cannot sensibly default. Defaults: 11x11, standard
-difficulty, no theme, today's date.
+Ask only what you cannot sensibly default. Defaults: a 12x12 barred
+grid in the Harper's style, standard difficulty, no theme, today's date.
 
 ```bash
-python3 $ROOT/scripts/grid.py --size 11 --title "First Light" --setter "Alex" -o grid.json
+python3 $ROOT/scripts/grid.py --title "First Light" --setter "Alex" -o grid.json
 ```
 
 It prints the shape, the clue count you are signing up for, and the pattern,
 then writes a grid that already satisfies every convention — 180-degree
-symmetry, nothing under three letters, no two consecutive unchecked letters,
-checked letters at both ends of every entry. **Do not draw a pattern by hand or
+symmetry, nothing under three letters, no two consecutive unchecked letters, and
+enough checked letters in every entry. **Do not draw a pattern by hand or
 edit the one it gives you.** Those conventions are cheap for the generator to
 satisfy and slow for anyone else; hand-drawn patterns fail the validator on the
 same four rules every time.
 
-- Size sets the workload: 11x11 is about 24 clues, 13x13 about 28, 15x15 about
-  34. Blocked grids need odd dimensions.
-- `--style barred --size 5x7` gives the Harper's barred style: no black
-  squares, bars between entries, every letter checked. Fully checked grids are
-  much harder to fill, so keep them small — 5x7 or 7x7.
+- A barred grid has no black squares: thick bars separate the entries, and about
+  a third of the letters belong to one entry only. The default 12x12 is about 42
+  clues. `--size 9` is about 22, but often has to be redrawn
+  before it fills with common words. `--size 5x7` is about 12.
+- `--style blocked` gives the newspaper style with black squares: `--size 11` is
+  about 24 clues, 13 about 28, 15 about 34. Blocked grids need odd dimensions.
 - `--random-seed N` if you want the same grid twice, or a different one. The
   printed length spread is worth a glance: a grid of mostly full-width entries
-  is legal but a slog to clue, and redrawing costs a second.
+  is legal but a slog to clue, and redrawing takes a few seconds.
 
 ## 2. Fill it
 
@@ -62,11 +63,12 @@ python3 $ROOT/scripts/fill.py grid.json --seed ROMANCE --seed GARLAND -o filled.
 
 Any entries already in the document are kept and the rest are filled around
 them; `--seed WORD` places a word in the first slot that can still take it,
-which is how a theme gets into the grid. A 15x15 fills in under a second.
-Filling by hand is slow and produces grids whose crossings almost agree.
+which is how a theme gets into the grid. A 12x12 barred grid usually fills in
+under half a minute, and takes up to a minute when it does not go easily. A
+blocked 15x15 is much faster. Filling by hand is slow and produces grids whose crossings almost agree.
 
-The word list is banded, and the search tries the whole **common** band before
-allowing anything from **extended**. The report says which it needed:
+The word list is banded. The search spends up to 30 seconds on **common** words
+alone, then up to 30 more with **extended** ones allowed. The report says which it needed:
 
 ```
 filled 24 entries (common only): 24 common, 0 extended, 25 nodes
@@ -77,9 +79,11 @@ those words are real and obscure, and you will be cluing them shortly. If a
 grid keeps needing them, the pattern is too constrained — redraw it with a new
 `--random-seed`, or go a size larger, rather than fighting the clues later.
 
-If the search reports no fill, the grid and the word list cannot satisfy each
-other. Redraw the grid or drop a seed. To rework one corner instead, drop those
-entries and refill around what remains:
+If the search reports no fill, or runs out of budget, redraw the grid with
+another `--random-seed` or drop a seed word. That beats waiting longer. Do the
+same if no slot can take a seed word: not every grid has its length. To rework one
+corner instead, drop those entries and refill around what remains. The entries
+you keep also keep their clues:
 
 ```bash
 python3 $ROOT/scripts/fill.py filled.json --drop 5A --drop 3D -o reworked.json

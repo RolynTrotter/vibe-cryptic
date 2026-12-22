@@ -4,6 +4,39 @@ Versions follow [semantic versioning](https://semver.org). While the major
 version is 0, the setting pipeline is still being proven end to end and the
 puzzle document schema may change between minor versions.
 
+## [0.5.0] — 2026-12-21
+
+Harper's-style barred grids at full size.
+
+**Added**
+
+- `grid.py` draws 12x12 barred grids with a published puzzle's proportions:
+  about 42 entries, a third of the letters unchecked, four or so long entries.
+  The old barred mode checked every letter, so nothing above 9x9 could be filled
+  reliably. The target proportions are from *Ximenes on the Art of the
+  Crossword*, chapter 11.
+
+**Changed**
+
+- The default grid is now 12x12 barred. Pass `--style blocked` for the
+  previous default, 11x11 with black squares.
+- A barred entry may now start or end on an unchecked letter. In exchange the
+  number of unchecked letters is limited by length: 1 in 3–5 letters, 2 in 6–7,
+  3 in 8–9, 4 in 10–12. Blocked grids keep their existing rules.
+- `fill.py` tracks which letters each square can still take, restarts when it is
+  stuck, and no longer favours words early in the alphabet.
+
+**Fixed**
+
+- The connectivity check ignored bars, so a barred grid made of separate little
+  puzzles passed. It now fails.
+- `fill.py --seed` skips a slot where the word leaves a crossing with nothing
+  that fits, no longer places the same word twice, and says which word would not
+  go in.
+- Refilling around existing entries keeps their clues, and reads `grid_fill`
+  where the answer differs from what goes in the squares.
+- Squares stay square on a tall phone. They used to stretch to fill the height.
+
 ## [0.4.0] — 2026-09-04
 
 The skill goes to work instead of reading up first.

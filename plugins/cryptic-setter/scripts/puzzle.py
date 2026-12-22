@@ -255,20 +255,36 @@ def check_rotational_symmetry(puzzle):
     return []
 
 
+def max_unchecked(length):
+    """The most unchecked letters a barred entry may have.
+
+    From Ximenes on the Art of the Crossword, chapter 11: 1 in 4-5,
+    2 in 6-7, 3 in 8-9, 4 in 10-12, and here a third of anything longer. He would
+    rather a 3-letter entry had none; Azed allows it one, and so does this.
+    """
+    return min(max(1, (length - 2) // 2), max(4, length // 3))
+
+
 def check_checking_conventions(puzzle):
     """The rules that make a cryptic grid solvable, in either style.
 
     Unchecked letters are guesses. The conventions exist so a solver never has
-    to make two guesses in a row, and never has to guess at the ends of an entry
-    where the wordplay is hardest to confirm. Barred grids have fewer unchecked
-    letters than blocked ones — a bar can cut a run down to a single square —
-    but they are not free of them, so the same rules apply to both.
+    to make two guesses in a row. Beyond that the styles differ. In a blocked
+    grid every other letter may be unchecked, so the ends must be checked. A
+    barred grid may leave an end unchecked, but limits how many an entry has.
     """
     errors = []
     for slot in puzzle.slots.values():
         squares = list(slot.squares())
         flags = [square in puzzle.checked for square in squares]
-        if not flags[0] or not flags[-1]:
+        unchecked = flags.count(False)
+        if puzzle.style == "barred":
+            if unchecked > max_unchecked(slot.length):
+                errors.append(
+                    f"grid: {slot.label} has {unchecked} unchecked letters; a "
+                    f"barred entry of {slot.length} may have at most "
+                    f"{max_unchecked(slot.length)}")
+        elif not flags[0] or not flags[-1]:
             which = "first" if not flags[0] else "last"
             errors.append(f"grid: {slot.label} has an unchecked {which} letter")
         for i in range(len(flags) - 1):
@@ -295,8 +311,13 @@ def check_connected(puzzle):
     seen, stack = {start}, [start]
     while stack:
         r, c = stack.pop()
-        for nr, nc in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-            if (nr, nc) in lights and (nr, nc) not in seen:
+        # Through entries, not across bars: a bar cuts regions apart too.
+        for nr, nc, joined in (
+                (r + 1, c, puzzle.joined_below(r, c)),
+                (r - 1, c, puzzle.joined_below(r - 1, c)),
+                (r, c + 1, puzzle.joined_right(r, c)),
+                (r, c - 1, puzzle.joined_right(r, c - 1))):
+            if joined and (nr, nc) not in seen:
                 seen.add((nr, nc))
                 stack.append((nr, nc))
     if len(seen) != len(lights):

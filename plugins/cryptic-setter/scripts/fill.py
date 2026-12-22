@@ -15,15 +15,17 @@ Three things do most of the work:
                           the search fails fast rather than deep.
   band order              common words are tried before obscure ones, so a
                           grid only reaches for ECU or IMMIX where it must.
-  forward checking        after placing a word, every unfilled slot must still
-                          have at least one candidate. Most dead ends are
-                          visible one move ahead and cost nothing to avoid.
+  letter checking         after placing a word, every word that needs a letter
+                          its crossing can no longer supply is dropped, and so
+                          on outwards until nothing changes. A dead end shows
+                          at once instead of several words later.
 """
 
 import argparse
 import json
 import os
 import random
+import re
 import sys
 import time
 
@@ -32,10 +34,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import puzzle as puzzle_mod
 from wordlist import COMMON, EXTENDED, WordList
 
-# Enough candidates per slot to have real choice, few enough that a wrong turn
-# is abandoned rather than exhaustively explored.
-BRANCH = 60
-FETCH = 400
+# Nodes searched before starting over with a new shuffle. A bad early word can
+# trap the search in a corner it would take hours to exhaust; the limit doubles
+# each time, so a search that needs the depth still gets it.
+RESTART_NODES = 200
+
+OUT_OF_BUDGET = "budget exhausted before a fill was found"
 
 
 class Result:
@@ -58,87 +62,127 @@ def fill(pz, words, fixed=None, max_band=EXTENDED, seed=None,
     letters = {}
     placed = {}
     for key, word in (fixed or {}).items():
+        word = word.upper()
         if key not in slots:
             return Result(False, reason=f"no slot {key[0]}{key[1][0].upper()} to seed")
         if len(word) != slots[key].length:
             return Result(False, reason=(
                 f"seed {word} is {len(word)} letters but "
                 f"{key[0]}{key[1][0].upper()} holds {slots[key].length}"))
+        if word in placed.values():
+            return Result(False, reason=f"{word} is already in the grid")
         for (r, c), letter in zip(cells[key], word):
             if letters.get((r, c), letter) != letter:
                 return Result(False, reason=f"seeds disagree at ({r},{c})")
             letters[(r, c)] = letter
         placed[key] = word
 
-    used = set(placed.values())
     counters = {"nodes": 0}
     deadline = time.time() + time_budget
 
-    def pattern(key):
-        return "".join(letters.get(cell, ".") for cell in cells[key])
+    # Each open slot's candidates are one integer, a bit per word, so narrowing
+    # a slot is an AND. `crossings` links a slot's squares to the slots they
+    # share, which is how a letter ruled out in one is ruled out in the other.
+    open_slots = [key for key in slots if key not in placed]
+    masks = {key: words.letter_masks(slots[key].length, max_band)
+             for key in open_slots}
+    owners = {}
+    for key in open_slots:
+        for position, cell in enumerate(cells[key]):
+            owners.setdefault(cell, []).append((key, position))
+    crossings = {key: [] for key in open_slots}
+    for shared in owners.values():
+        if len(shared) == 2:
+            (a, i), (b, j) = shared
+            crossings[a].append((i, b, j))
+            crossings[b].append((j, a, i))
 
-    def options(key):
-        return words.candidates(pattern(key), max_band=max_band,
-                                exclude=used, limit=FETCH)
+    # How often each slot has run out of words. Those get filled early after a
+    # restart, while there is still room to move.
+    trouble = dict.fromkeys(open_slots, 1)
 
-    def search():
+    def narrow(domains, changed):
+        """Drop every word that needs a letter its crossing cannot supply."""
+        queue = list(changed)
+        while queue:
+            key = queue.pop()
+            domain = domains[key]
+            for position, other, there in crossings[key]:
+                if other not in domains:
+                    continue
+                allowed = 0
+                for letter, mask in masks[key][position].items():
+                    if domain & mask:
+                        allowed |= masks[other][there].get(letter, 0)
+                smaller = domains[other] & allowed
+                if smaller != domains[other]:
+                    if not smaller:
+                        trouble[other] += 1
+                        return False
+                    domains[other] = smaller
+                    if other not in queue:
+                        queue.append(other)
+        return True
+
+    def search(domains, chosen, limit):
+        if not domains:
+            placed.update(chosen)
+            return True
         counters["nodes"] += 1
         if counters["nodes"] > node_budget or time.time() > deadline:
             return "budget"
-        remaining = [k for k in slots if k not in placed]
-        if not remaining:
-            return True
+        if counters["nodes"] > limit:
+            return "restart"
 
-        # Most constrained first, and bail the moment a slot has nothing.
-        best, best_options = None, None
-        for key in remaining:
-            found = options(key)
-            if not found:
-                return False
-            if best_options is None or len(found) < len(best_options):
-                best, best_options = key, found
-                if len(found) == 1:
-                    break
-
-        # Shuffle inside each band so reruns differ without losing band order.
-        by_band = {}
-        for word in best_options:
-            by_band.setdefault(words.band(word), []).append(word)
-        ordered = []
-        for band in sorted(by_band):
-            group = by_band[band]
-            rng.shuffle(group)
-            ordered.extend(group)
-
-        others = [k for k in remaining if k != best]
-        for word in ordered[:BRANCH]:
-            written = []
-            for (r, c), letter in zip(cells[best], word):
-                if (r, c) not in letters:
-                    letters[(r, c)] = letter
-                    written.append((r, c))
-            placed[best] = word
-            used.add(word)
-
-            if all(words.candidates(pattern(k), max_band, used, limit=1)
-                   for k in others):
-                outcome = search()
-                if outcome is True or outcome == "budget":
+        # Most constrained first, weighted by past trouble.
+        best = min(domains, key=lambda key:
+                   bin(domains[key]).count("1") / trouble[key])
+        length = slots[best].length
+        candidates = words.from_mask(length, domains[best])
+        rng.shuffle(candidates)
+        candidates.sort(key=words.band)  # stable, so shuffled within a band
+        for word in candidates:
+            after = dict(domains)
+            del after[best]
+            bit = words.bit(word)
+            for key in after:
+                if slots[key].length == length:
+                    after[key] &= ~bit  # no word twice
+            changed = []
+            for position, other, there in crossings[best]:
+                if other in after:
+                    after[other] &= masks[other][there].get(word[position], 0)
+                    changed.append(other)
+            if all(after.values()) and narrow(after, changed):
+                outcome = search(after, {**chosen, best: word}, limit)
+                if outcome:
                     return outcome
-
-            del placed[best]
-            used.discard(word)
-            for cell in written:
-                del letters[cell]
         return False
 
-    outcome = search()
+    start = {}
+    for key in open_slots:
+        domain = words.full_mask(slots[key].length, max_band)
+        for position, cell in enumerate(cells[key]):
+            if cell in letters:
+                domain &= masks[key][position].get(letters[cell], 0)
+        for word in placed.values():
+            if len(word) == slots[key].length and words.contains(word):
+                domain &= ~words.bit(word)
+        start[key] = domain
+
+    outcome = False
+    if all(start.values()) and narrow(start, open_slots):
+        limit = RESTART_NODES
+        outcome = "restart"
+        while outcome == "restart":
+            outcome = search(start, {}, counters["nodes"] + limit)
+            limit *= 2
     if outcome == "budget":
-        return Result(False, reason="budget exhausted before a fill was found",
-                      stats=dict(counters))
+        return Result(False, reason=OUT_OF_BUDGET, stats=dict(counters))
     if outcome is not True:
-        return Result(False, reason="no fill exists for this grid and word list",
-                      stats=dict(counters))
+        around = " around the words already placed" if fixed else ""
+        return Result(False, reason="no fill exists for this grid and word list"
+                      + around, stats=dict(counters))
 
     bands = [words.band(w) for w in placed.values()]
     return Result(True, entries=dict(placed), stats={
@@ -156,7 +200,6 @@ def solve(pz, words, fixed=None, seed=None, **budget):
         result = fill(pz, words, fixed=fixed, max_band=band, seed=seed, **budget)
         attempts.append((band, result))
         if result.ok:
-            result.stats["max_band"] = band
             return result
     return attempts[-1][1]
 
@@ -164,9 +207,14 @@ def solve(pz, words, fixed=None, seed=None, **budget):
 def document(pz, entries):
     """The filled grid as a puzzle document — grid and answers, no clues yet."""
     doc = json.loads(json.dumps(pz.doc))
+    before = {(e["number"], e["direction"]): e for e in doc.get("entries", [])}
     out = []
     for (number, direction), word in sorted(entries.items(),
                                             key=lambda kv: (kv[0][1], kv[0][0])):
+        kept = before.get((number, direction))
+        if kept and puzzle_mod.grid_fill(kept).upper() == word:
+            out.append(kept)  # its clue still stands
+            continue
         slot = pz.slots[(number, direction)]
         out.append({
             "number": number, "direction": direction,
@@ -187,7 +235,8 @@ def main():
     parser.add_argument("--drop", action="append", default=[], metavar="SLOT",
                         help="clear this entry before filling, e.g. 5A or 3D")
     parser.add_argument("--random-seed", type=int, default=None)
-    parser.add_argument("--time-budget", type=float, default=30.0)
+    parser.add_argument("--time-budget", type=float, default=30.0,
+                        help="seconds to search each word band (default 30)")
     args = parser.parse_args()
 
     pz = puzzle_mod.load(args.grid)
@@ -199,20 +248,32 @@ def main():
         return 1
 
     dropped = {d.strip().upper() for d in args.drop}
+    # A dropped entry goes entirely, or its old clue could come back with it.
+    pz.doc["entries"] = [
+        e for e in pz.doc.get("entries", [])
+        if f"{e['number']}{e['direction'][0].upper()}" not in dropped]
     fixed = {}
-    for entry in pz.doc.get("entries", []):
-        label = f"{entry['number']}{entry['direction'][0].upper()}"
-        if label in dropped:
-            continue
-        fixed[(entry["number"], entry["direction"])] = entry["answer"]
+    for entry in pz.doc["entries"]:
+        fixed[(entry["number"], entry["direction"])] = puzzle_mod.grid_fill(entry)
 
     words = WordList()
-    if args.seed:
-        placed = seed_words(pz, words, args.seed, fixed)
-        if placed is None:
-            print("could not place every seed word in a free slot", file=sys.stderr)
+    seeds = [seed.strip().upper() for seed in args.seed]
+    for n, word in enumerate(seeds):
+        if not re.fullmatch("[A-Z]+", word):
+            print(f"seed {word!r} must be letters A-Z only", file=sys.stderr)
             return 1
-        fixed = placed
+        if word in seeds[:n] or word in fixed.values():
+            print(f"seed {word} is already in the grid; drop it", file=sys.stderr)
+            return 1
+    if seeds:
+        fixed, stuck = seed_words(pz, words, seeds, fixed)
+        if stuck:
+            size = len(stuck)
+            count = sum(1 for slot in pz.slots.values() if slot.length == size)
+            print(f"no free slot can take {stuck}: entries of {size} "
+                  f"letters in this grid: {count}. Redraw it with another --random-seed, or "
+                  "drop a seed word.", file=sys.stderr)
+            return 1
 
     result = solve(pz, words, fixed=fixed, seed=args.random_seed,
                    time_budget=args.time_budget)
@@ -222,9 +283,12 @@ def main():
         return 1
 
     stats = result.stats
-    band = "common only" if stats["max_band"] == COMMON else "common + extended"
+    unlisted = stats["entries"] - stats["common"] - stats["extended"]
+    band = ("common only" if stats["common"] == stats["entries"] else
+            "common + extended" if stats["extended"] else "common + unlisted")
     print(f"filled {stats['entries']} entries ({band}): "
           f"{stats['common']} common, {stats['extended']} extended, "
+          + (f"{unlisted} not in the word list, " if unlisted else "") +
           f"{stats['nodes']:,} nodes")
 
     doc = document(pz, result.entries)
@@ -241,25 +305,27 @@ def main():
 
 
 def seed_words(pz, words, seeds, fixed):
-    """Place each seed word in a slot of the right length that is still free."""
+    """Place each seed word in the first free slot not ruled out for it.
+
+    Returns the placements and, if one would not go anywhere, that word.
+    """
     placed = dict(fixed)
-    for raw in seeds:
-        word = raw.strip().upper()
+    for word in seeds:
         for key, slot in sorted(pz.slots.items()):
             if key in placed or slot.length != len(word):
                 continue
             trial = dict(placed)
             trial[key] = word
             probe = fill(pz, words, fixed=trial, max_band=EXTENDED,
-                         node_budget=1, time_budget=0.01)
-            # node_budget 1 only checks the seeds are mutually consistent.
-            if probe.reason and "disagree" in probe.reason:
+                         node_budget=0)
+            # No nodes: this only asks whether the word is ruled out here.
+            if not probe.ok and probe.reason != OUT_OF_BUDGET:
                 continue
             placed = trial
             break
         else:
-            return None
-    return placed
+            return placed, word
+    return placed, None
 
 
 if __name__ == "__main__":
