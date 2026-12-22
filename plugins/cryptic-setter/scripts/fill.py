@@ -200,7 +200,6 @@ def solve(pz, words, fixed=None, seed=None, **budget):
         result = fill(pz, words, fixed=fixed, max_band=band, seed=seed, **budget)
         attempts.append((band, result))
         if result.ok:
-            result.stats["max_band"] = band
             return result
     return attempts[-1][1]
 
@@ -284,9 +283,12 @@ def main():
         return 1
 
     stats = result.stats
-    band = "common + extended" if stats["extended"] else "common only"
+    unlisted = stats["entries"] - stats["common"] - stats["extended"]
+    band = ("common only" if stats["common"] == stats["entries"] else
+            "common + extended" if stats["extended"] else "common + unlisted")
     print(f"filled {stats['entries']} entries ({band}): "
           f"{stats['common']} common, {stats['extended']} extended, "
+          + (f"{unlisted} not in the word list, " if unlisted else "") +
           f"{stats['nodes']:,} nodes")
 
     doc = document(pz, result.entries)
